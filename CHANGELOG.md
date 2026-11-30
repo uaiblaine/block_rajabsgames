@@ -3,6 +3,16 @@
 This fork of [sokunthearithmakara/block_rajabsgames](https://github.com/sokunthearithmakara/block_rajabsgames)
 supports Moodle 5.3 only, on the `MOODLE_503_STABLE` branch. It forked from upstream `779100e` (1.2).
 
+## 1.2+uai.3 (2026113000)
+
+### Fixed
+- Installing this block no longer narrows the content types Interactive Video enables. While
+  `mod_interactivevideo/enablecontenttypes` was still unset, as it is on a fresh site until the default
+  settings are applied, the install stored a list holding this block alone, and the default settings then
+  kept it: every other content type, Interactive Video's built-in ones included, started disabled. The
+  install and the uninstall now leave an unset or empty list alone and change only a list that has been
+  written, trimmed and without repeats.
+
 ## 1.2+uai.2 (2026111000)
 
 ### Changed

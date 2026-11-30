@@ -27,10 +27,7 @@
  * @return bool Always returns true.
  */
 function xmldb_block_rajabsgames_uninstall() {
-    $config = get_config('mod_interactivevideo', 'enablecontenttypes');
-    $config = explode(',', $config);
-    $config = array_diff($config, ['block_rajabsgames']);
-    // Save the new configuration.
-    set_config('enablecontenttypes', implode(',', $config), 'mod_interactivevideo');
+    \block_rajabsgames\local\contenttype_setting::remove('block_rajabsgames', 'mod_interactivevideo');
+
     return true;
 }
