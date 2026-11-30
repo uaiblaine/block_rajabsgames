@@ -24,7 +24,9 @@ from upstream.
 * Moodle 5.3.
 * `mod_interactivevideo` (Interactive video), which also provides `ivplugin_richtext`, the content type
   this plugin's interaction extends. Installing the block adds `block_rajabsgames` to Interactive video's
-  enabled content types (`mod_interactivevideo/enablecontenttypes`); uninstalling removes it.
+  enabled content types (`mod_interactivevideo/enablecontenttypes`) once that list has been written;
+  uninstalling removes it. A list that is still unset, as on a fresh site, is left to Interactive video's
+  default, every installed content type.
 
 ## Data and privacy
 

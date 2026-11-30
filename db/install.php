@@ -30,12 +30,8 @@
  * @return bool
  */
 function xmldb_block_rajabsgames_install() {
-    $config = get_config('mod_interactivevideo', 'enablecontenttypes');
-    // An unset setting is an empty string, whose explode() would leave a leading empty entry.
-    $config = array_filter(explode(',', (string)$config));
-    $config[] = 'block_rajabsgames';
-    // Save the new configuration.
-    set_config('enablecontenttypes', implode(',', $config), 'mod_interactivevideo');
+    // A list that is still unset is left to admin_apply_default_settings(), which writes every installed type.
+    \block_rajabsgames\local\contenttype_setting::add('block_rajabsgames', 'mod_interactivevideo');
 
     return true;
 }
