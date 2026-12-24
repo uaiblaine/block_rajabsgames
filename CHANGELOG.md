@@ -31,6 +31,8 @@ supports Moodle 5.3 only, on the `MOODLE_503_STABLE` branch. It forked from upst
 ### Security
 - The interaction form reads the block of the activity's own course, not of the course id the browser sends,
   which listed another course's badge names.
+- The messages shown after a claim escape the badge's name, which can hold markup when the block's settings were
+  posted by hand or restored.
 
 ### Accessibility
 - The badge on the video is a button with a name, outside the player's hidden click area. Once its five

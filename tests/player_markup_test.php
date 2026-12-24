@@ -69,4 +69,36 @@ final class player_markup_test extends \advanced_testcase {
         $this->assertSame(6, $controls);
         $this->assertSame($controls, substr_count($row, "'aria-label'"));
     }
+
+    /**
+     * A message on the video shows language strings, filled with escaped values or with the XP as a number:
+     * core/toast prints it as HTML and getString() puts {$a} in as given.
+     */
+    public function test_messages_on_the_video_are_escaped(): void {
+        $source = file_get_contents(__DIR__ . '/../amd/src/main.js');
+        $messages = preg_match_all('~\.addNotification\((.*?)\);$~ms', $source, $calls);
+        $this->assertSame(substr_count($source, '.addNotification('), $messages);
+
+        $filled = 0;
+        $offenders = [];
+        foreach ($calls[1] as $message) {
+            $strings = preg_match_all('~await getString\(\s*\'\w+\',\s*\'\w+\'(?:,\s*(.*?))?\)(?=[,\s]|$)~s', $message, $found);
+            $this->assertGreaterThan(0, $strings, "A message that is no language string: $message");
+            foreach (array_filter($found[1]) as $placeholder) {
+                $filled++;
+                if (!preg_match('~^(?:escapeHtml\([\w.]+\)|popup\.xp)$~', $placeholder)) {
+                    $offenders[] = $placeholder;
+                }
+            }
+        }
+        $this->assertSame(3, $filled);
+        $this->assertSame([], $offenders);
+        $this->assertStringContainsString('xp: Number(badge.xp),', $this->method('buildPopups'));
+
+        // The helper replaces each character that opens a tag, an entity or an attribute value.
+        $this->assertSame(1, preg_match('~^const escapeHtml = (.*?);$~ms', $source, $helper));
+        foreach (['/&/g, \'&amp;\'', '/</g, \'&lt;\'', '/>/g, \'&gt;\'', '/"/g, \'&quot;\'', "/'/g, '&#039;'"] as $replacement) {
+            $this->assertStringContainsString("replace($replacement)", $helper[1]);
+        }
+    }
 }

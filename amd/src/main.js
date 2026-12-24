@@ -36,6 +36,19 @@ import {get_string as getString, get_strings as getStrings} from 'core/str';
 /** @var {Number} POPUP_SECONDS How long a badge stays in sight on the video, from its timestamp. */
 const POPUP_SECONDS = 5;
 
+/**
+ * Text escaped for HTML. core/toast prints a message as HTML and getString() puts {$a} in as given.
+ *
+ * @param {*} text The plain text
+ * @returns {String} The escaped text
+ */
+const escapeHtml = (text) => String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+
 export default class RajabsGames extends Base {
     /**
      * Sets up the badges of the video's games annotation for the learner.
@@ -257,7 +270,7 @@ export default class RajabsGames extends Base {
                 popup.claiming = false;
                 popup.$button.removeAttr('aria-disabled');
                 update();
-                self.addNotification(await getString('claimfailed', 'block_rajabsgames', popup.name));
+                self.addNotification(await getString('claimfailed', 'block_rajabsgames', escapeHtml(popup.name)));
                 return;
             }
 
@@ -273,7 +286,7 @@ export default class RajabsGames extends Base {
                 self.applyClaim(games, result);
                 self.addNotification(popup.xp > 0
                     ? await getString('xpearned', 'mod_interactivevideo', popup.xp)
-                    : await getString('badgeclaimed', 'block_rajabsgames', popup.name), 'success');
+                    : await getString('badgeclaimed', 'block_rajabsgames', escapeHtml(popup.name)), 'success');
             }
         });
     }

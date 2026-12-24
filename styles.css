@@ -3,8 +3,8 @@
  * renders or injects: the course block's content (block-rajabsgames-content), its configuration form
  * (block-rajabsgames-config), the interactive video's badge status bar (block-rajabsgames-status), the
  * interaction form container (block-rajabsgames-interaction), the editor's badge preview
- * (block-rajabsgames-preview), the layer of the badges shown on the video (block-rajabsgames-popups), and each badge and level item, which the JavaScript renders alone into
- * containers the plugin does not own.
+ * (block-rajabsgames-preview), the layer of the badges shown on the video (block-rajabsgames-popups), and
+ * each badge and level item, which the JavaScript renders alone into containers the plugin does not own.
  *
  * The --iv* tokens come from mod_interactivevideo's stylesheet, absent where the block renders on a
  * course page, so each one falls back to the Bootstrap token.
