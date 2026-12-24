@@ -21,7 +21,8 @@ namespace block_rajabsgames;
  *
  * The boards rank active enrolments by the XP stored in mod_interactivevideo's completion rows, split by
  * group, so a saved, deleted or overridden progress, an enrolment change and a group membership change all
- * reach them. Each event names its course; dropping that course's entry is enough.
+ * reach them. Each event names its course; dropping that course's entry is enough, a board that another
+ * request is still building included ({@see \block_rajabsgames\local\course_cache}).
  *
  * @package    block_rajabsgames
  * @copyright  2026 Anderson Blaine
@@ -36,7 +37,7 @@ class observer {
      */
     public static function invalidate_boards(\core\event\base $event): void {
         if (!empty($event->courseid)) {
-            \cache::make('block_rajabsgames', 'boards')->delete((int)$event->courseid);
+            (new local\course_cache('boards', (int)$event->courseid))->drop();
         }
     }
 }

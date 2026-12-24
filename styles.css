@@ -3,8 +3,8 @@
  * renders or injects: the course block's content (block-rajabsgames-content), its configuration form
  * (block-rajabsgames-config), the interactive video's badge status bar (block-rajabsgames-status), the
  * interaction form container (block-rajabsgames-interaction), the editor's badge preview
- * (block-rajabsgames-preview), and each badge and level item, which the JavaScript renders alone into
- * containers the plugin does not own.
+ * (block-rajabsgames-preview), the layer of the badges shown on the video (block-rajabsgames-popups), and
+ * each badge and level item, which the JavaScript renders alone into containers the plugin does not own.
  *
  * The --iv* tokens come from mod_interactivevideo's stylesheet, absent where the block renders on a
  * course page, so each one falls back to the Bootstrap token.
@@ -89,7 +89,7 @@
     height: 50px;
     display: block;
     font-size: 1.5em;
-    background: var(--ivsecondary, var(--bs-gray-400, #ced4da));
+    background: var(--bs-gray-600, #6a737b);
     border-radius: 50%;
     line-height: 50px;
     color: var(--bs-white, #fff);
@@ -115,6 +115,48 @@
 
 .block-rajabsgames-preview .rg_badge_item {
     cursor: pointer;
+}
+
+/* Over Interactive video's click catcher (z-index 3) and under its start and end screens (500). */
+.block-rajabsgames.block-rajabsgames-popups,
+.block-rajabsgames-popups > .rg_popup_slot {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    pointer-events: none;
+}
+
+.block-rajabsgames.block-rajabsgames-popups {
+    z-index: 4;
+}
+
+.block-rajabsgames-popups > .rg_popup_slot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.block-rajabsgames-popups .rg_badge_claim {
+    max-width: 10rem;
+    pointer-events: auto;
+}
+
+/* Out of sight once its seconds have passed, and back while the keyboard is on it. */
+.block-rajabsgames-popups .rg_badge_claim.rg_badge_passed:not(:focus) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.block-rajabsgames-popups .rg_badge_claim[aria-disabled="true"] {
+    opacity: 0.65;
 }
 
 /* The badge popup on the video and the status bar picture bounce when a badge is shown or claimed. */

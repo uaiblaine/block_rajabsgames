@@ -28,6 +28,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $definitions = [
+    // Both definitions also hold a revision per course (block_rajabsgames\local\course_cache).
     // The course-wide leaderboards, keyed by course id. Dropped by block_rajabsgames\observer on progress,
     // enrolment and group membership changes; the TTL bounds what no event announces.
     'boards' => [
@@ -36,10 +37,13 @@ $definitions = [
         'simpledata' => true,
         'ttl' => HOURSECS,
     ],
+    // The block's configuration as the video reads it, keyed by course id. Dropped when the block is saved or
+    // deleted; the TTL bounds what neither announces, such as a restore that writes the block row itself.
     'rajabsgames_configs' => [
         'mode' => cache_store::MODE_APPLICATION,
         'simplekeys' => true,
         'simpledata' => true,
         'staticacceleration' => true,
+        'ttl' => HOURSECS,
     ],
 ];

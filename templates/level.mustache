@@ -39,7 +39,7 @@
 <div {{$itemrole}}{{/itemrole}} class="block-rajabsgames rg_level_item iv-mb-2 d-inline-flex flex-column align-items-center iv-rounded-lg {{#current}}rg_level_current{{/current}}{{^current}}bg-light{{/current}} p-2 mb-1 justify-content-between" data-id="{{id}}">
     <div class="d-flex flex-column align-items-center w-100">
         <div class="rg_level_icon {{#completed}}completed bg-success{{/completed}} {{#current}}current bg-primary{{/current}}">
-            {{#completed}}<i class="fa fa-check" aria-hidden="true"></i>{{/completed}}{{^completed}}{{order}}{{/completed}}
+            {{#completed}}<i class="fa fa-check" aria-hidden="true"></i><span class="visually-hidden">{{#str}}levelcompleted, block_rajabsgames, {{order}}{{/str}}</span>{{/completed}}{{^completed}}{{order}}{{/completed}}{{#current}}<span class="visually-hidden">{{#str}}nextlevel, block_rajabsgames{{/str}}</span>{{/current}}
         </div>
         <span class="rg_level_name py-2 px-1 w-100 {{#isblock}}text-truncate{{/isblock}} text-center" title="{{name}}">{{name}}</span>
         <span class="rg_level_xp text-muted small iv-font-weight-light">{{xp}} <sup>{{#str}}xp, block_rajabsgames{{/str}}</sup></span>

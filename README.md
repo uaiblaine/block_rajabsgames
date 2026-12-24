@@ -14,7 +14,9 @@ from upstream.
 * Participant leaderboard: the top five participants by XP.
 * Group leaderboard: the groups of a grouping and their total XP.
 * Badges: teachers create badges with an image, place them in videos as a "Rajab's Games" interaction, and
-  learners claim them while watching.
+  learners claim them while watching. A badge is in sight for five seconds from its moment in the video; after
+  that it can still be reached and claimed with the keyboard or a screen reader. Badges may be worth no XP: they
+  are recorded all the same, and the game counts towards the activity's completion as any interaction does.
 * Levels: XP thresholds that learners unlock in order.
 * Group support: with visible groups the participant leaderboard ranks the whole grouping and shows each
   leader's groups; with separate groups it ranks only the members of the viewer's own groups.
@@ -37,7 +39,8 @@ from upstream.
   table. Learners' XP and badge claims are stored by Interactive video in `interactivevideo_completion`,
   through its own save path; Interactive video's privacy provider exports and deletes them.
 * The course-wide leaderboards are cached per course in the application cache (`boards`) and dropped when
-  progress, an enrolment or a group membership changes, or after an hour at most.
+  progress, an enrolment or a group membership changes, or after an hour at most. The block's configuration is
+  cached per course too (`rajabsgames_configs`), until the block is saved or deleted, or for an hour.
 * The leaderboard shows the full name, picture and XP of the top five participants with an active enrolment
   to everyone who can see the block.
 

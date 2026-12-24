@@ -15,6 +15,14 @@ on:
       - 'MOODLE_*_STABLE'
   pull_request:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Where the jobs run. "variable" follows the repository variable CI_RUNNER (the self-hosted runners); "hosted" uses GitHub's own runners, for a gate that wants every leg at once.
+        type: choice
+        default: variable
+        options:
+          - variable
+          - hosted
 
 # Supersede a run when new commits arrive on the same pull request: pushing
 # three fixes in a row otherwise leaves three full pipelines running to the end.
@@ -44,7 +52,7 @@ jobs:
     uses: uaiblaine/moodle-workflows/.github/workflows/moodle-plugin-ci.yml@main
     with:
       moodle-core-branch: MOODLE_503_STABLE
-      runner: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || '' }}
+      runner: ${{ inputs.runner != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || '' }}
       plugin-dependencies: |
         uaiblaine/moodle-mod_interactivevideo,main
     secrets:
