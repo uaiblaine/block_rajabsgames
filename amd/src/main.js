@@ -31,17 +31,18 @@ import DynamicForm from 'core_form/dynamicform';
 import Template from 'core/templates';
 import {renderAnnotationItems} from 'mod_interactivevideo/viewannotation';
 import Ajax from 'core/ajax';
-import {get_string as getString} from 'core/str';
+import {get_string as getString, get_strings as getStrings} from 'core/str';
+
+/** @var {Number} POPUP_SECONDS How long a badge stays in sight on the video, from its timestamp. */
+const POPUP_SECONDS = 5;
 
 export default class RajabsGames extends Base {
     /**
      * Sets up the badges of the video's games annotation for the learner.
      *
      * Outside the editor, and only when the video has a games annotation: fetches the course's badges
-     * and the viewer's claims, shows the badge status bar when the annotation asks for it, and shows
-     * each unclaimed badge for five seconds from its timestamp (timeupdate), pausing the video when
-     * the annotation asks for it. Clicking a badge claims it through the server, which records the
-     * claim and the XP it is worth (claimBadge).
+     * and the viewer's claims, shows the badge status bar when the annotation asks for it, and offers
+     * each unclaimed badge on the video from its timestamp (bindPopups).
      *
      * @method init
      */
@@ -129,126 +130,216 @@ export default class RajabsGames extends Base {
                 return;
             }
 
-            let badgeHTML = await Template.render('block_rajabsgames/badge', {
-                badges: incompletedBadges,
-            });
-
-            // Put the html to each badge.
-            let $badgeHTML = $('<div>' + badgeHTML + '</div>');
-            const xpString = await getString('xp', 'block_rajabsgames');
-            incompletedBadges = incompletedBadges.map((x) => {
-                let $el = $badgeHTML.children('.rg_badge_item').filter(function() {
-                    return this.getAttribute('data-id') === String(x.id);
-                }).first();
-                // The popup is no list: drop the item's listitem role.
-                $el = $el.clone().removeAttr('role');
-                $el.addClass('pulse-sm jellyIn');
-                $el.attr('data-name', x.uniqueid);
-                $el.attr('data-xp', x.xp);
-                if (x.xp > 0) {
-                    $el.append(self.buildXpLabel(x.xp, xpString));
-                }
-                x.html = $el.prop('outerHTML');
-                x.classes = self.getPosition(x.position);
-                return x;
-            });
-
-            $(document).off('timeupdate.rajabsgamesplay').on('timeupdate.rajabsgamesplay', async function(e) {
-                const t = Number(e.originalEvent.detail.time);
-                const badge = incompletedBadges.find(x => x.timestamp <= t && x.timestamp + 5 >= t && !x.completed);
-                let $videoBlock = $('.video-block');
-                if ($videoBlock.length === 0 && $('#video-wrapper').length > 0) {
-                    $videoBlock = $('<div class="video-block" aria-hidden="true"></div>').appendTo('#video-wrapper');
-                }
-                let isEmpty = $videoBlock.find('.rg_badge_item').length == 0;
-                if (!badge && !isEmpty) {
-                    $videoBlock.empty();
-                    // Remove all classes.
-                    $videoBlock.attr('class', 'video-block');
-                    return;
-                }
-                if ($videoBlock.find('.rg_badge_item').length > 0) {
-                    return;
-                }
-                // If there is a matching badge on timestamp, show it.
-                if (badge) {
-                    $videoBlock.empty();
-                    // Remove all classes.
-                    $videoBlock.attr('class', 'video-block');
-                    $videoBlock.addClass(badge.classes + ' p-2');
-                    $videoBlock.append(badge.html);
-                    if (games.intg3 == 1) {
-                        // Pause the video.
-                        self.player.pause();
-                    }
-                }
-            });
-
-            // Claim the badge.
-            const claimSelector = '.video-block .rg_badge_item';
-            $(document).off('click.rajabsgamesplay', claimSelector).on('click.rajabsgamesplay', claimSelector, async function(e) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-
-                // Update the status bar.
-                if (games.intg2 == 1) {
-                    const claimedid = $(this).attr('data-id');
-                    let bdg = $('.block-rajabsgames-status .rg_badgestatus_item').filter(function() {
-                        return this.getAttribute('data-id') === claimedid;
-                    });
-                    if (bdg.length > 0) {
-                        let count = bdg.find('.badge-count');
-                        count.attr('data-count', Number(count.attr('data-count')) + 1);
-                        if (count.attr('data-count') == count.attr('data-total')) {
-                            bdg.find('img').removeClass('filter');
-                        }
-                        bdg.find('img').addClass('jellyIn');
-                        setTimeout(() => {
-                            bdg.find('img').removeClass('jellyIn');
-                        }, 300);
-                        count.text(count.attr('data-count'));
-                    }
-                }
-
-                // Fire the confetti.
-                if (typeof window.fireConfetti === 'function') {
-                    window.fireConfetti();
-                }
-
-                $(this).removeClass('jellyIn').addClass('jellyIn').fadeOut(300, () => {
-                    $(this).remove();
-                });
-
-                // Read before the call: the element is removed (and its data with it) once it has faded out.
-                const uniqueid = this.getAttribute('data-name');
-                const xp = Number(this.getAttribute('data-xp'));
-
-                // Drop the badge before waiting for the server, or a timeupdate during the call shows it again,
-                // and after the last badge no later timeupdate is left to clear it.
-                incompletedBadges = incompletedBadges.filter(x => String(x.uniqueid) !== uniqueid);
-                if (incompletedBadges.length == 0) {
-                    // Stop showing badges.
-                    $(document).off('timeupdate.rajabsgamesplay');
-                }
-
-                // The server grades the claim: it names the position, never the XP or the claim list.
-                const result = await self.claimBadge(games, uniqueid);
-                if (result && result.claimed) {
-                    self.addNotification(await getString('xpearned', 'mod_interactivevideo', xp), 'success');
-                }
-            });
-
+            await self.bindPopups(games, incompletedBadges);
         }
     }
 
     /**
-     * Claims one badge through the server, which grades it, then updates the player as a completion would.
+     * Renders the button of each unclaimed badge.
+     *
+     * @param {Array} badges The unclaimed badges: uniqueid, id, name, picture, position, timestamp, xp
+     * @returns {Promise<Array>} One popup per badge: the badge's values, its $button and its state
+     */
+    async buildPopups(badges) {
+        const labels = await getStrings(badges.map(({name, xp}) => ({
+            key: xp > 0 ? 'claimbadgexp' : 'claimbadge',
+            component: 'block_rajabsgames',
+            param: {name, xp},
+        })));
+        return Promise.all(badges.map(async(badge, i) => {
+            const html = await Template.render('block_rajabsgames/popup', {
+                name: badge.name,
+                picture: badge.picture,
+                label: labels[i],
+                hasxp: badge.xp > 0,
+                xp: badge.xp,
+            });
+            return {
+                uniqueid: badge.uniqueid,
+                badgeid: badge.id,
+                name: badge.name,
+                xp: Number(badge.xp),
+                timestamp: Number(badge.timestamp),
+                position: badge.position,
+                label: labels[i],
+                $button: $($.parseHTML(html.trim())).filter('button'),
+                visible: false,
+                claiming: false,
+            };
+        }));
+    }
+
+    /**
+     * Creates the layer the badges are shown in, over the video and above Interactive video's click catcher.
+     *
+     * Not inside that catcher (.video-block): it is hidden from assistive technology, its click plays and pauses
+     * the video, and several players remove it. The layer lets every click but a badge's through.
+     *
+     * @returns {jQuery} The layer, with its live region
+     */
+    createPopupLayer() {
+        $('.block-rajabsgames-popups').remove();
+        const $layer = $('<div class="block-rajabsgames block-rajabsgames-popups"></div>')
+            .append('<div class="rg_popup_live visually-hidden" role="status"></div>');
+        return $layer.appendTo($('#video-wrapper').first());
+    }
+
+    /**
+     * Shows each unclaimed badge for five seconds from its timestamp, pausing the video when the annotation
+     * asks for it, and claims the one the learner presses.
+     *
+     * Badges close to each other are shown together. A badge whose seconds have passed leaves the screen but
+     * stays a button the keyboard and assistive technology reach, and comes back into sight while it has focus:
+     * five seconds are too short a time to get to it without a mouse.
+     *
+     * @param {Object} games The game item (annotation)
+     * @param {Array} badges The unclaimed badges
+     * @returns {Promise<void>}
+     */
+    async bindPopups(games, badges) {
+        const self = this;
+        let popups = await self.buildPopups(badges);
+        const $layer = self.createPopupLayer();
+        let time = -1;
+
+        const update = () => {
+            const appeared = [];
+            popups.filter(x => !x.claiming).forEach(popup => {
+                const visible = popup.timestamp <= time && popup.timestamp + POPUP_SECONDS >= time;
+                if (visible === popup.visible) {
+                    return;
+                }
+                popup.visible = visible;
+                popup.$button.toggleClass('rg_badge_passed', !visible);
+                if (!visible) {
+                    return;
+                }
+                appeared.push(popup);
+                if (!popup.$button.parent().length) {
+                    self.getPopupSlot($layer, popup.position).append(popup.$button);
+                }
+            });
+            if (appeared.length == 0) {
+                return;
+            }
+            $layer.find('.rg_popup_live').text(appeared.map(x => x.label).join('. '));
+            if (games.intg3 == 1) {
+                // Pause the video.
+                self.player.pause();
+            }
+        };
+
+        $(document).off('timeupdate.rajabsgamesplay').on('timeupdate.rajabsgamesplay', function(e) {
+            time = Number(e.originalEvent.detail.time);
+            update();
+        });
+
+        // Claim the badge.
+        $layer.on('click', '.rg_badge_claim', async function(e) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            const popup = popups.find(x => x.$button[0] === this);
+            if (!popup || popup.claiming) {
+                return;
+            }
+            // A click made with the keyboard counts no mouse button presses.
+            const keyboard = e.detail === 0;
+            popup.claiming = true;
+            popup.$button.attr('aria-disabled', 'true');
+
+            // The server grades the claim: it names the position, never the XP or the claim list.
+            let result;
+            try {
+                result = await self.claimBadge(games, popup.uniqueid);
+            } catch (err) {
+                window.console.error(err);
+                // Nothing was stored: the badge is offered again, as the moment of the video has it.
+                popup.claiming = false;
+                popup.$button.removeAttr('aria-disabled');
+                update();
+                self.addNotification(await getString('claimfailed', 'block_rajabsgames', popup.name));
+                return;
+            }
+
+            // An answer that adds no claim is a success too: it was stored before, or nothing is for a guest.
+            popups = popups.filter(x => x !== popup);
+            self.celebrateClaim(games, popup);
+            if (keyboard) {
+                // The button goes away: on to the next badge within reach, or back to the player's controls.
+                const next = popups.find(x => x.$button.parent().length);
+                (next ? next.$button : $('#playpause')).trigger('focus');
+            }
+            if (result && result.claimed) {
+                self.applyClaim(games, result);
+                self.addNotification(popup.xp > 0
+                    ? await getString('xpearned', 'mod_interactivevideo', popup.xp)
+                    : await getString('badgeclaimed', 'block_rajabsgames', popup.name), 'success');
+            }
+        });
+    }
+
+    /**
+     * The part of the layer that holds the badges of one position.
+     *
+     * @param {jQuery} $layer The layer
+     * @param {String} position The position, one of the form's position names
+     * @returns {jQuery} The slot, created the first time
+     */
+    getPopupSlot($layer, position) {
+        const classes = this.getPosition(position);
+        const $slot = $layer.children('.rg_popup_slot').filter(function() {
+            return this.getAttribute('data-classes') === classes;
+        });
+        return $slot.length ? $slot
+            : $('<div class="rg_popup_slot p-2"></div>').addClass(classes).attr('data-classes', classes).appendTo($layer);
+    }
+
+    /**
+     * Celebrates a claimed badge: counts it in the status bar, fires the confetti and removes its button.
+     *
+     * @param {Object} games The game item (annotation)
+     * @param {Object} popup The badge's popup
+     * @returns {void}
+     */
+    celebrateClaim(games, popup) {
+        // Update the status bar.
+        if (games.intg2 == 1) {
+            let bdg = $('.block-rajabsgames-status .rg_badgestatus_item').filter(function() {
+                return this.getAttribute('data-id') === String(popup.badgeid);
+            });
+            if (bdg.length > 0) {
+                let count = bdg.find('.badge-count');
+                count.attr('data-count', Number(count.attr('data-count')) + 1);
+                if (count.attr('data-count') == count.attr('data-total')) {
+                    bdg.find('img').removeClass('filter');
+                }
+                bdg.find('img').addClass('jellyIn');
+                setTimeout(() => {
+                    bdg.find('img').removeClass('jellyIn');
+                }, 300);
+                count.text(count.attr('data-count'));
+            }
+        }
+
+        // Fire the confetti.
+        if (typeof window.fireConfetti === 'function') {
+            window.fireConfetti();
+        }
+
+        popup.$button.removeClass('jellyIn').addClass('jellyIn').fadeOut(300, () => {
+            popup.$button.remove();
+        });
+    }
+
+    /**
+     * Claims one badge through the server, which grades it.
      *
      * The type is server-graded, so Interactive video's own save refuses it from the browser.
      *
      * @param {Object} games The game item (annotation)
      * @param {String} uniqueid The unique id of the claimed badge position
-     * @returns {Promise<Object|null>} The service's answer, or null when nothing was sent or it failed
+     * @returns {Promise<Object|null>} The service's answer, or null when nothing was sent. It rejects when the
+     *      claim was refused or did not reach the server.
      */
     async claimBadge(games, uniqueid) {
         const self = this;
@@ -260,18 +351,23 @@ export default class RajabsGames extends Base {
             return null;
         }
 
-        let result;
-        try {
-            result = await Ajax.call([{
-                methodname: 'block_rajabsgames_claim_badge',
-                args: {interactivevideoid: self.interaction, itemid: games.id, uniqueid: String(uniqueid)},
-            }])[0];
-        } catch (err) {
-            window.console.error(err);
-            return null;
-        }
-        if (!result.recorded || !result.claimed) {
-            return result;
+        return Ajax.call([{
+            methodname: 'block_rajabsgames_claim_badge',
+            args: {interactivevideoid: self.interaction, itemid: games.id, uniqueid: String(uniqueid)},
+        }])[0];
+    }
+
+    /**
+     * Updates the player after a claim, as a completion would.
+     *
+     * @param {Object} games The game item (annotation)
+     * @param {Object} result The claim service's answer
+     * @returns {void}
+     */
+    applyClaim(games, result) {
+        const self = this;
+        if (!result.recorded) {
+            return;
         }
 
         const progress = JSON.parse(result.progress);
@@ -301,7 +397,6 @@ export default class RajabsGames extends Base {
             type: 'automatic',
             response: result.progress,
         });
-        return result;
     }
 
     /**
@@ -572,10 +667,12 @@ export default class RajabsGames extends Base {
 
         $('<input type="text" class="uniqueid form-control">')
             .val(dest.uniqueid || '')
-            .attr('placeholder', str('uniquename'))
+            .attr({placeholder: str('uniquename'), 'aria-label': str('uniquename')})
             .appendTo($row);
 
-        const $badges = $('<select class="form-select badgeoption"></select>').appendTo($row);
+        const $badges = $('<select class="form-select badgeoption"></select>')
+            .attr('aria-label', str('badge'))
+            .appendTo($row);
         $('<option value=""></option>').text(str('selectabadge')).appendTo($badges);
         badgeoptions.forEach((badge) => {
             const $option = $('<option></option>').val(badge.id).text(badge.name).appendTo($badges);
@@ -584,7 +681,9 @@ export default class RajabsGames extends Base {
             }
         });
 
-        const $positions = $('<select class="form-select positionoption"></select>').appendTo($row);
+        const $positions = $('<select class="form-select positionoption"></select>')
+            .attr('aria-label', str('positiononvideo'))
+            .appendTo($row);
         positions.forEach((position) => {
             const $option = $('<option></option>').val(position.name).text(position.label).appendTo($positions);
             if (position.name == (dest.position || 'center-center')) {
@@ -594,19 +693,25 @@ export default class RajabsGames extends Base {
 
         $('<input type="text" class="form-control xp">')
             .val(dest.xp || 0)
-            .attr('placeholder', str('xp'))
+            .attr({placeholder: str('xp'), 'aria-label': str('xp')})
             .appendTo($row);
 
         $('<input type="text" placeholder="00:00:00" class="form-control timestamp-input">')
             .val(this.convertSecondsToHMS(dest.timestamp))
-            .attr('title', str('rightclicktousecurrenttime'))
+            .attr({title: str('rightclicktousecurrenttime'), 'aria-label': str('positiontime')})
             .appendTo($row);
 
-        $row.append(
-            '<button class="btn goto-dest btn-secondary px-2" type="button"><i class="bi bi-play-fill fs-25px"></i></button>',
-            '<button class="btn add-dest btn-secondary" type="button"><i class="bi bi-plus-lg fs-unset"></i></button>',
-            '<button class="btn btn-danger delete-dest" type="button"><i class="bi bi-trash3-fill fs-unset"></i></button>'
-        );
+        [
+            ['btn goto-dest btn-secondary px-2', 'bi bi-play-fill fs-25px', 'previewposition'],
+            ['btn add-dest btn-secondary', 'bi bi-plus-lg fs-unset', 'addposition'],
+            ['btn btn-danger delete-dest', 'bi bi-trash3-fill fs-unset', 'deleteposition'],
+        ].forEach(([classes, icon, label]) => {
+            $('<button type="button"></button>')
+                .addClass(classes)
+                .attr({title: str(label), 'aria-label': str(label)})
+                .append($('<i aria-hidden="true"></i>').addClass(icon))
+                .appendTo($row);
+        });
         if (!deletable) {
             $row.find('.delete-dest').addClass('disabled').attr('disabled', 'disabled');
         }

@@ -39,12 +39,15 @@ class form extends \mod_interactivevideo\form\base_form {
      * The item earns XP badge by badge, so it is tracked as 'complete': mod_interactivevideo clamps a completion
      * of such an item to its XP, whereas 'manual' (the column default, which this form has no field for) or
      * 'view' records the full XP on the first claim ({@see \interactivevideo_util::constrain_completion_detail()}).
+     * Badges worth no XP are claimed too, and Interactive video records nothing for an item it does not track, so
+     * the positions decide, not the XP.
      *
      * @param object $data The form data object.
      * @return object The processed form data object.
      */
     public function pre_processing_data($data) {
-        if ($data->xp > 0) {
+        $positions = json_decode((string)($data->content ?? ''), true);
+        if (!empty($positions)) {
             $data->hascompletion = 1;
             $data->completiontracking = 'complete';
         } else {
@@ -61,41 +64,15 @@ class form extends \mod_interactivevideo\form\base_form {
      * @return void
      */
     public function definition() {
-        global $DB, $OUTPUT, $CFG;
+        global $OUTPUT, $CFG;
         $mform = &$this->_form;
 
-        $courseid = $this->optional_param('courseid', 0, PARAM_INT);
+        // The course of the activity the access check authorised, never the one the browser posts.
+        $courseid = (int)$this->get_target_cm()->course;
 
         // Get the rajabsgames block instance.
-        $cache = \cache::make('block_rajabsgames', 'rajabsgames_configs');
-        $blockdata = $cache->get($courseid);
-        if (!$blockdata) {
-            $contextid = \context_course::instance($courseid)->id;
-            $block = $DB->get_record(
-                'block_instances',
-                ['parentcontextid' => $contextid, 'blockname' => 'rajabsgames'],
-                'id, configdata',
-                IGNORE_MISSING
-            );
-            if ($block) {
-                $blockcontextid = \context_block::instance($block->id)->id;
-                $config = $block->configdata;
-                $config = unserialize_object(base64_decode($config));
-                $config->badges = file_rewrite_pluginfile_urls(
-                    $config->badges,
-                    'pluginfile.php',
-                    $blockcontextid,
-                    'block_rajabsgames',
-                    'content',
-                    null
-                );
-                $config->id = $block->id;
-                $cache->set($courseid, $config);
-                $blockdata = $config;
-            } else {
-                $blockdata = null;
-            }
-        }
+        require_once($CFG->dirroot . '/blocks/rajabsgames/lib.php');
+        $blockdata = block_rajabsgames_get_configdata($courseid);
 
         if ($blockdata == null) {
             $mform->addElement('html', '<p>' . get_string('rajabsgamesnotconfigured', 'block_rajabsgames') . '</p>
@@ -104,13 +81,12 @@ class form extends \mod_interactivevideo\form\base_form {
             return;
         }
 
-        $blockdata = (object)$blockdata;
         $badges = $blockdata->badges;
         $badges = json_decode($badges, true);
         if (empty($badges)) {
             $mform->addElement(
                 'html',
-                '<p class="alert alert-warning">' . get_string('badgesnotfound', 'block_rajabsgames') . $badges . '</p>'
+                '<p class="alert alert-warning">' . get_string('badgesnotfound', 'block_rajabsgames') . '</p>'
             );
             $mform->addElement('html', "<a class=\"btn btn-primary iv-mr-1\" href=\"$CFG->wwwroot"
                 . "/course/view.php?id=$courseid&bui_editid=$blockdata->id\">"
@@ -161,15 +137,17 @@ class form extends \mod_interactivevideo\form\base_form {
         $mform->addElement('hidden', 'xp', $this->optional_param('xp', '', PARAM_INT));
         $mform->setType('xp', PARAM_INT);
 
-        $mform->addElement('html', '<label class="d-flex align-items-center col-form-label iv-pl-0 w-100 justify-content-between">
+        $addposition = s(get_string('addposition', 'block_rajabsgames'));
+        $mform->addElement('html', '<div class="d-flex align-items-center col-form-label iv-pl-0 w-100 justify-content-between">
         <span>
             <i class="bi bi-bullseye iv-mr-2"></i>'
             . get_string('positions', 'block_rajabsgames') .
             '</span>
-        <span class="btn btn-sm btn-primary iv-float-right" id="add-destination">
-            <i class="bi bi-plus-lg"></i>
-        </span>
-        </label>
+        <button type="button" class="btn btn-sm btn-primary iv-float-right" id="add-destination"
+            title="' . $addposition . '" aria-label="' . $addposition . '">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>
+        </button>
+        </div>
         <p class="text-muted">' . get_string('youcannotaddthesamebadgemorethanonce', 'block_rajabsgames') . '</p>
         <div id="destination-list" class="w-100 mb-3"></div>');
 

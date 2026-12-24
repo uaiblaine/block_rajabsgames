@@ -143,22 +143,20 @@ class block_rajabsgames extends block_base {
                     ['userid' => $USER->id, 'progress' => '%gameprogress%'] + $ivparams
                 );
 
-                if (!$completions) {
-                    $completions = [];
-                    $progress = [];
-                } else {
-                    $progress = [];
-                    foreach ($completions as $completion) {
-                        $completion = json_decode($completion->completiondetails, true);
-                        $completion = array_filter($completion, function ($c) {
-                            return strpos($c, 'gameprogress');
-                        });
-                        $completion = reset($completion);
-                        $completion = json_decode($completion, true);
-                        $prog = $completion['gameprogress'];
-                        foreach ($prog as $pro) {
-                            $progress[] = $pro['id'];
-                        };
+                // Only a game item's own detail counts: Interactive video lets a learner add keys to the detail
+                // of any other interaction, and only claim_badge writes this one.
+                $progress = [];
+                foreach ($completions as $completion) {
+                    foreach (array_keys($usedbadges) as $itemid) {
+                        $claims = \block_rajabsgames\external\get_video_state::extract_gameprogress(
+                            $completion->completiondetails,
+                            (int)$itemid
+                        );
+                        foreach ($claims as $claim) {
+                            if (is_array($claim) && isset($claim['id'])) {
+                                $progress[] = $claim['id'];
+                            }
+                        }
                     }
                 }
 
@@ -227,6 +225,9 @@ class block_rajabsgames extends block_base {
             return $level;
         }, $levels);
 
+        $xpcompleted = $totalxp->totalxp > 0 && $myxp->myxp >= $totalxp->totalxp;
+        $levelcompleted = count($levels) > 0 && $mylevel >= count($levels);
+
         $datafortemplate = (array)[
             'mypicture' => $OUTPUT->user_picture($USER, ['size' => 1]),
             'myname' => fullname($USER),
@@ -234,17 +235,17 @@ class block_rajabsgames extends block_base {
             'mylevel' => $mylevel,
             'totalxp' => $totalxp->totalxp ?? 0,
             'totallevel' => count($levels),
-            'xppercentage' => ($totalxp->totalxp == 0 ? 0 : $myxp->myxp / $totalxp->totalxp * 100),
-            'levelpercentage' => (count($levels) == 0 ? 0 : $mylevel / count($levels) * 100),
+            'xppercentage' => $this->percentage((float)$myxp->myxp, (float)$totalxp->totalxp, $xpcompleted),
+            'levelpercentage' => $this->percentage((float)$mylevel, (float)count($levels), $levelcompleted),
             'badges' => $badges,
             'levels' => $levels,
         ];
 
-        if ($datafortemplate['xppercentage'] == 100) {
+        if ($xpcompleted) {
             $datafortemplate['xpcompleted'] = true;
         }
 
-        if ($datafortemplate['levelpercentage'] == 100) {
+        if ($levelcompleted) {
             $datafortemplate['levelcompleted'] = true;
         }
 
@@ -341,7 +342,7 @@ class block_rajabsgames extends block_base {
             // Order the groups by totalxp.
             $groups = array_values($groups);
             usort($groups, function ($a, $b) {
-                return $b->totalxp - $a->totalxp;
+                return (float)$b->totalxp <=> (float)$a->totalxp;
             });
 
             // Add rank.
@@ -432,13 +433,10 @@ class block_rajabsgames extends block_base {
             $tops = array_map(function ($top) use ($levels, $OUTPUT, $USER, $groupmode, $grouping, $groups, $theirgroupids) {
                 $top = (object)$top;
                 $xp = $top->totalxp;
-                $level = 1;
+                // Below the first threshold there is no level, as in the viewer's own header.
+                $level = 0;
                 $levelname = '';
                 foreach ($levels as $lvl) {
-                    if ($lvl->order == 1) {
-                        $levelname = $lvl->name;
-                    }
-
                     if ($xp >= $lvl->xp) {
                         $level = $lvl->order;
                         $levelname = $lvl->name;
@@ -519,6 +517,24 @@ class block_rajabsgames extends block_base {
     }
 
     /**
+     * A share as the whole percentage a progress bar shows and announces.
+     *
+     * An item whose XP a teacher lowered leaves learners above its total, so the value is capped; 100 is kept
+     * for a share that is complete.
+     *
+     * @param float $part The part.
+     * @param float $total The total.
+     * @param bool $complete Whether the total is reached.
+     * @return int From 0 to 100.
+     */
+    protected function percentage(float $part, float $total, bool $complete): int {
+        if ($complete) {
+            return 100;
+        }
+        return $total > 0 ? max(0, min(99, (int)round($part / $total * 100))) : 0;
+    }
+
+    /**
      * A course-wide board from the application cache, built on a miss.
      *
      * The boards depend on every learner's progress, not the viewer's, so they are shared by all viewers whose
@@ -533,13 +549,14 @@ class block_rajabsgames extends block_base {
      * @return array The board.
      */
     protected function cached_board(string $kind, array $inputs, callable $build): array {
-        $cache = \cache::make('block_rajabsgames', 'boards');
-        $courseid = (int)$this->page->course->id;
-        $boards = $cache->get($courseid) ?: [];
+        $cache = new \block_rajabsgames\local\course_cache('boards', (int)$this->page->course->id);
+        // Before the board is built: a learner removed meanwhile must not come back with it.
+        $revision = $cache->revision();
+        $boards = $cache->get($revision) ?? [];
         $key = $kind . '_' . sha1(json_encode($inputs));
         if (!array_key_exists($key, $boards)) {
             $boards[$key] = $build();
-            $cache->set($courseid, $boards);
+            $cache->set($revision, $boards);
         }
         return $boards[$key];
     }
@@ -576,6 +593,20 @@ class block_rajabsgames extends block_base {
     }
 
     /**
+     * The course the block is in, whatever page is running.
+     *
+     * Core hands a block it deletes the global $PAGE: during a restore that is the course the restore was
+     * started from, and in cron the site.
+     *
+     * @return int The course id, 0 when the block is in no course.
+     */
+    protected function get_courseid(): int {
+        $context = \context::instance_by_id($this->instance->parentcontextid, IGNORE_MISSING);
+        $coursecontext = $context ? $context->get_course_context(false) : false;
+        return $coursecontext ? (int)$coursecontext->instanceid : 0;
+    }
+
+    /**
      * Delete the block instance.
      *
      * @return bool
@@ -585,27 +616,28 @@ class block_rajabsgames extends block_base {
         // Delete all files.
         $fs = get_file_storage();
         $fs->delete_area_files($this->context->id, 'block_rajabsgames');
-        // Get rajabsgames items from interactivevideo_items.
-        $items = $DB->get_records('interactivevideo_items', [
-            'courseid' => $this->page->course->id,
-            'type' => 'rajabsgames',
-        ], null, 'annotationid');
-        if ($items) {
-            $cache = cache::make('mod_interactivevideo', 'iv_items_by_cmid');
-            foreach ($items as $item) {
-                // Delete cache for rebuild.
-                $cmid = $item->annotationid;
-                $cache->delete($cmid);
+        $courseid = $this->get_courseid();
+        if ($courseid) {
+            // Get rajabsgames items from interactivevideo_items.
+            $items = $DB->get_records('interactivevideo_items', [
+                'courseid' => $courseid,
+                'type' => 'rajabsgames',
+            ], '', 'id, annotationid');
+            // Delete the rajabsgames items from interactivevideo_items.
+            $DB->delete_records('interactivevideo_items', [
+                'courseid' => $courseid,
+                'type' => 'rajabsgames',
+            ]);
+            if ($items) {
+                $cache = cache::make('mod_interactivevideo', 'iv_items_by_cmid');
+                foreach ($items as $item) {
+                    // Delete cache for rebuild.
+                    $cache->delete($item->annotationid);
+                }
             }
+            // Clear the cache.
+            (new \block_rajabsgames\local\course_cache('rajabsgames_configs', $courseid))->drop();
         }
-        // Delete the rajabsgames items from interactivevideo_items.
-        $DB->delete_records('interactivevideo_items', [
-            'courseid' => $this->page->course->id,
-            'type' => 'rajabsgames',
-        ]);
-        // Clear the cache.
-        $cache = \cache::make('block_rajabsgames', 'rajabsgames_configs');
-        $cache->delete($this->page->course->id);
         parent::instance_delete();
         return true;
     }
@@ -648,34 +680,68 @@ class block_rajabsgames extends block_base {
      */
     public function instance_config_save($data, $nolongerused = false) {
         $config = clone($data);
+        // The draft area belongs to one opening of the form: stored, the next one would take it for its own.
+        unset($config->draftid);
         // Move embedded files into a proper filearea and adjust HTML links to match.
-        $config->badges = file_save_draft_area_files(
-            $data->draftid,
-            $this->context->id,
-            'block_rajabsgames',
-            'content',
-            0,
-            ['subdirs' => true],
-            $data->badges
-        );
-
-        // Rebuilding cache.
-        $cachedata = [
-            'badges' => file_rewrite_pluginfile_urls(
-                $config->badges,
-                'pluginfile.php',
+        if (!empty($data->draftid)) {
+            $config->badges = file_save_draft_area_files(
+                (int)$data->draftid,
                 $this->context->id,
                 'block_rajabsgames',
                 'content',
-                null
-            ),
-            'levels' => $config->levels,
-            'id' => $this->instance->id,
-        ];
-
-        $cache = cache::make('block_rajabsgames', 'rajabsgames_configs');
-        $cache->set($this->page->course->id, $cachedata);
+                0,
+                ['subdirs' => true],
+                $this->collect_badge_images($data->badges, (int)$data->draftid)
+            );
+        }
 
         parent::instance_config_save($config, $nolongerused);
+
+        // After the row is written, or a request reading it now would cache the previous configuration again.
+        $courseid = $this->get_courseid();
+        if ($courseid) {
+            (new \block_rajabsgames\local\course_cache('rajabsgames_configs', $courseid))->drop();
+        }
+    }
+
+    /**
+     * Copies each badge's newly uploaded image into the form's draft area under a name of its own.
+     *
+     * Every image is uploaded into a draft area of its own, and core merges those by file name, keeping the
+     * first file of each name. The name used here changes with the badge and with the image's content.
+     *
+     * @param string|null $badges The posted badges, JSON.
+     * @param int $draftid The form's draft area.
+     * @return string|null The badges with the addresses of the copies; the value itself when it is no list.
+     */
+    protected function collect_badge_images(?string $badges, int $draftid): ?string {
+        global $USER;
+        $list = json_decode((string)$badges, true);
+        if (!is_array($list)) {
+            return $badges;
+        }
+        $usercontextid = \context_user::instance($USER->id)->id;
+        $fs = get_file_storage();
+        foreach ($list as &$badge) {
+            $urls = extract_draft_file_urls_from_text((string)($badge['picture'] ?? ''), false, $usercontextid, 'user', 'draft');
+            $url = $urls ? reset($urls) : null;
+            if (!$url || (int)$url['itemid'] === $draftid) {
+                continue;
+            }
+            $file = $fs->get_file($usercontextid, 'user', 'draft', $url['itemid'], '/', urldecode($url['filename']));
+            if (!$file) {
+                continue;
+            }
+            $extension = clean_param(pathinfo($file->get_filename(), PATHINFO_EXTENSION), PARAM_ALPHANUM);
+            $filename = (int)($badge['id'] ?? 0) . '_' . substr($file->get_contenthash(), 0, 12)
+                . ($extension === '' ? '' : '.' . $extension);
+            if (!$fs->file_exists($usercontextid, 'user', 'draft', $draftid, '/', $filename)) {
+                $fs->create_file_from_storedfile(['itemid' => $draftid, 'filename' => $filename], $file);
+            }
+            $badge['picture'] = \moodle_url::make_draftfile_url($draftid, '/', $filename)->out(false);
+        }
+        unset($badge);
+        // Core finds the addresses in the text, so their slashes stay as they are.
+        return json_encode($list, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 }

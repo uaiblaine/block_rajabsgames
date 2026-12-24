@@ -116,9 +116,11 @@ function block_rajabsgames_set_config($instanceid, $data) {
  */
 function block_rajabsgames_get_configdata($courseid) {
     global $DB, $CFG;
-    $cache = cache::make('block_rajabsgames', 'rajabsgames_configs');
-    $blockdata = $cache->get($courseid);
-    if (!$blockdata) {
+    $cache = new \block_rajabsgames\local\course_cache('rajabsgames_configs', (int)$courseid);
+    // Before the block is read: a configuration saved meanwhile must not be replaced by the one read here.
+    $revision = $cache->revision();
+    $blockdata = $cache->get($revision);
+    if ($blockdata === null) {
         $contextid = context_course::instance($courseid)->id;
         $block = $DB->get_record(
             'block_instances',
@@ -129,8 +131,7 @@ function block_rajabsgames_get_configdata($courseid) {
         if ($block) {
             require_once($CFG->libdir . '/filelib.php');
             $blockcontextid = context_block::instance($block->id)->id;
-            $config = $block->configdata;
-            $config = unserialize_object(base64_decode($config));
+            $config = unserialize_object(base64_decode((string)$block->configdata));
             // A block that was added but never configured has empty configdata.
             $config->badges = file_rewrite_pluginfile_urls(
                 $config->badges ?? '[]',
@@ -141,11 +142,9 @@ function block_rajabsgames_get_configdata($courseid) {
                 null
             );
             $config->id = $block->id;
-            $cache->set($courseid, $config);
-            $blockdata = $config;
-        } else {
-            $blockdata = null;
+            $blockdata = (array)$config;
+            $cache->set($revision, $blockdata);
         }
     }
-    return $blockdata;
+    return $blockdata === null ? null : (object)$blockdata;
 }

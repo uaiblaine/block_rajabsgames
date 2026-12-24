@@ -22,6 +22,32 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class block_rajabsgames_edit_form extends block_edit_form {
+    /** @var int|null The draft area of the badge images, see prepare_badges(). */
+    protected $draftid = null;
+
+    /**
+     * The badges with their images in this form's draft area.
+     *
+     * One area serves the form from its first display to the save: allocated (and filled with the block's
+     * images) the first time, posted as config_draftid and read from there by every later request. Draft areas
+     * are the user's own, whatever id is posted. Area 0 would be shared by every form the user opens.
+     *
+     * @param string $badges The badges as the block stores them, JSON.
+     * @return string The badges with draft file addresses.
+     */
+    protected function prepare_badges(string $badges): string {
+        $this->draftid ??= (int)$this->optional_param('config_draftid', 0, PARAM_INT);
+        return file_prepare_draft_area(
+            $this->draftid,
+            $this->block->context->id,
+            'block_rajabsgames',
+            'content',
+            0,
+            ['subdirs' => true],
+            $badges
+        );
+    }
+
     /**
      * Form fields specific to this type of block
      *
@@ -29,11 +55,6 @@ class block_rajabsgames_edit_form extends block_edit_form {
      */
     protected function specific_definition($mform) {
         global $OUTPUT, $USER, $DB;
-
-        $draftid = $this->block->config->draftid ?? file_get_submitted_draft_itemid('config_badges');
-
-        $mform->addElement('hidden', 'config_draftid', $draftid);
-        $mform->setType('config_draftid', PARAM_INT);
 
         $mform->addElement('hidden', 'config_badges', '');
         $mform->setType('config_badges', PARAM_RAW);
@@ -44,15 +65,10 @@ class block_rajabsgames_edit_form extends block_edit_form {
         $block = $this->block;
 
         $badges = $this->block->config->badges ?? '[]';
-        $badges = file_prepare_draft_area(
-            $draftid,
-            $this->block->context->id,
-            'block_rajabsgames',
-            'content',
-            0,
-            ['subdirs' => true],
-            $badges
-        );
+        $badges = $this->prepare_badges($badges);
+
+        $mform->addElement('hidden', 'config_draftid', $this->draftid);
+        $mform->setType('config_draftid', PARAM_INT);
 
         $badges = json_decode($badges, true);
 
@@ -212,23 +228,7 @@ class block_rajabsgames_edit_form extends block_edit_form {
     public function set_data($defaults) {
 
         if (!empty($this->block->config) && !empty($this->block->config->badges)) {
-            $text = $this->block->config->badges;
-            $draftid = file_get_submitted_draft_itemid('config_badges');
-            $defaults->draftid = $draftid;
-            if (empty($text)) {
-                $currenttext = '';
-            } else {
-                $currenttext = $text;
-            }
-            $defaults->config_badges = file_prepare_draft_area(
-                $draftid,
-                $this->block->context->id,
-                'block_rajabsgames',
-                'content',
-                0,
-                ['subdirs' => true],
-                $currenttext
-            );
+            $defaults->config_badges = $this->prepare_badges($this->block->config->badges);
             $badges = $defaults->config_badges;
         } else {
             $badges = '';
@@ -242,7 +242,6 @@ class block_rajabsgames_edit_form extends block_edit_form {
             $this->block->config = new stdClass();
         }
         $this->block->config->badges = $badges;
-        $this->block->config->draftid = $defaults->draftid ?? 0;
         $this->block->config->levels = isset($defaults->config_levels) ? $defaults->config_levels : '';
         $this->block->config->timeupdated = time();
     }

@@ -15,11 +15,12 @@ along with Moodle.  If not, see <http://www.gnu.org/licenses />.
 @template block_rajabsgames/badge
 
 One list item per badge: the block's badge list, the block configuration form (with edit and delete
-buttons), the badge picker of the video interaction form and the badge popup on the video.
+buttons), the badge picker of the video interaction form and the editor's preview of a position. The badge a
+learner presses on the video is block_rajabsgames/popup.
 
 Each item carries the plugin's scoping class itself, because the JavaScript renders it alone and
 drops it into containers the plugin does not own. For the same reason it is a div rather than an li:
-the popup on the video, the editor's preview and the interaction form's picker are not lists. The
+the editor's preview and the interaction form's picker are not lists. The
 templates whose list (a div with the list role) holds the items include this one through the
 itemrole block, which they set to the listitem role; block_main sets it on the items it adds.
 

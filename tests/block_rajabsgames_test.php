@@ -17,6 +17,7 @@
 namespace block_rajabsgames;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -32,6 +33,7 @@ require_once($CFG->dirroot . '/blocks/rajabsgames/block_rajabsgames.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 #[CoversClass(\block_rajabsgames::class)]
+#[CoversClass(local\course_cache::class)]
 final class block_rajabsgames_test extends \advanced_testcase {
     /** @var string Marker of the user leaderboard heading in leaderboard.mustache. */
     private const USERBOARD = 'alert-info m-0 text-info';
@@ -274,7 +276,7 @@ final class block_rajabsgames_test extends \advanced_testcase {
         $blockid = $this->add_block($course, ['groupmode' => VISIBLEGROUPS, 'grouping' => $grouping->id]);
         $grouptotal = function (string $text): string {
             $board = substr($text, strpos($text, self::GROUPBOARD));
-            preg_match('~Red team\s*</[^>]+>.*?(\d+\.\d{2})~s', $board, $match);
+            preg_match('~Red team\s*(?:<span[^>]*>[^<]*</span>\s*)?</[^>]+>.*?(\d+\.\d{2})~s', $board, $match);
             return $match[1] ?? '';
         };
 
@@ -413,25 +415,222 @@ final class block_rajabsgames_test extends \advanced_testcase {
     }
 
     /**
-     * A badge claimed in two activities counts twice, even when both rows store identical details.
+     * A badge claimed in two activities counts twice.
      */
-    public function test_identical_claims_in_two_activities_count_twice(): void {
+    public function test_claims_in_two_activities_count_twice(): void {
         $this->resetAfterTest();
         $generator = $this->getDataGenerator();
         $course = $generator->create_course();
         $first = $generator->create_module('interactivevideo', ['course' => $course->id]);
         $second = $generator->create_module('interactivevideo', ['course' => $course->id]);
         $student = $generator->create_and_enrol($course, 'student');
-        $this->place_badge($course, $first);
-        $this->place_badge($course, $second);
-        // The same item id in both rows makes the stored details byte for byte identical.
-        $this->record_xp((int)$first->id, (int)$student->id, 1);
-        $this->record_xp((int)$second->id, (int)$student->id, 1);
+        $this->record_xp((int)$first->id, (int)$student->id, $this->place_badge($course, $first));
+        $this->record_xp((int)$second->id, (int)$student->id, $this->place_badge($course, $second));
         $blockid = $this->add_block($course, []);
 
         $text = $this->render($blockid, $course, $student)->content->text;
 
         // Scoped to the counter element of badge.mustache, so a date elsewhere on the block cannot match.
         $this->assertMatchesRegularExpression('~<small class="text-muted">\s*2 / 2\s*</small>~', $text);
+    }
+
+    /**
+     * Only a game item's own detail counts as a claim: a learner can add keys to the detail of any other
+     * interaction. Whatever shape the claims have, the learner's block still renders.
+     */
+    public function test_claims_are_read_from_the_game_item_only(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $iv = $generator->create_module('interactivevideo', ['course' => $course->id]);
+        $student = $generator->create_and_enrol($course, 'student');
+        $itemid = $this->place_badge($course, $iv);
+        $claims = [['id' => self::BADGEID, 'name' => 'u1', 'xp' => 10]];
+        $forged = json_encode(['id' => $itemid + 1, 'gameprogress' => $claims]);
+        $rowid = $DB->insert_record('interactivevideo_completion', (object)[
+            'cmid' => $iv->id,
+            'userid' => $student->id,
+            'xp' => 0,
+            'timecreated' => time(),
+            'completiondetails' => json_encode([$forged]),
+        ]);
+        $blockid = $this->add_block($course, []);
+        $counter = fn(int $mine): string => '~<small class="text-muted">\s*' . $mine . ' / 1\s*</small>~';
+
+        $this->assertMatchesRegularExpression($counter(0), $this->render($blockid, $course, $student)->content->text);
+
+        // Claims that are no list of claims, in the game item's own detail, are skipped.
+        $details = [json_encode(['id' => $itemid, 'gameprogress' => ['first', 7]])];
+        $DB->set_field('interactivevideo_completion', 'completiondetails', json_encode($details), ['id' => $rowid]);
+        $this->assertMatchesRegularExpression($counter(0), $this->render($blockid, $course, $student)->content->text);
+
+        // The game item's own claim counts, behind the forged entry.
+        $details = [$forged, json_encode(['id' => $itemid, 'gameprogress' => $claims])];
+        $DB->set_field('interactivevideo_completion', 'completiondetails', json_encode($details), ['id' => $rowid]);
+        $this->assertMatchesRegularExpression($counter(1), $this->render($blockid, $course, $student)->content->text);
+    }
+
+    /**
+     * Groups less than one XP apart are ranked by their XP, whichever was created first.
+     */
+    public function test_groups_a_fraction_apart_are_ranked_in_order(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $iv = $generator->create_module('interactivevideo', ['course' => $course->id]);
+        $grouping = $generator->create_grouping(['courseid' => $course->id]);
+        foreach (['Aqua' => 10.25, 'Blue' => 10.75] as $name => $xp) {
+            $group = $generator->create_group(['courseid' => $course->id, 'name' => $name]);
+            $generator->create_grouping_group(['groupingid' => $grouping->id, 'groupid' => $group->id]);
+            $student = $generator->create_and_enrol($course, 'student');
+            $generator->create_group_member(['groupid' => $group->id, 'userid' => $student->id]);
+            $this->record_xp((int)$iv->id, (int)$student->id, 1);
+            $DB->set_field('interactivevideo_completion', 'xp', $xp, ['userid' => $student->id]);
+        }
+        $blockid = $this->add_block($course, ['groupmode' => VISIBLEGROUPS, 'grouping' => $grouping->id]);
+
+        $text = $this->render($blockid, $course, $student)->content->text;
+
+        $board = substr($text, strpos($text, self::GROUPBOARD));
+        preg_match_all('~rg_leaderboard_rank[^>]*>(\d+)</h5>\s*<img[^>]*alt="(Aqua|Blue)"~', $board, $rows);
+        $this->assertSame(['Blue', 'Aqua'], $rows[2]);
+        $this->assertSame(['1', '2'], $rows[1]);
+    }
+
+    /**
+     * A learner below the first level's threshold is listed without a level; one who reached it is named.
+     */
+    public function test_the_board_names_only_levels_that_were_reached(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $iv = $generator->create_module('interactivevideo', ['course' => $course->id]);
+        $student = $generator->create_and_enrol($course, 'student');
+        $this->record_xp((int)$iv->id, (int)$student->id, 1, 5);
+        $levels = fn(int $first): array => ['levels' => json_encode([
+            ['id' => 1, 'name' => 'Beginner', 'order' => 1, 'xp' => $first],
+            ['id' => 2, 'name' => 'Expert', 'order' => 2, 'xp' => 50],
+        ])];
+        $board = '~<span class="rg_leaderboard_level iv-mr-2">([^<]*)</span>~';
+
+        $text = $this->render($this->add_block($course, $levels(10)), $course, $student)->content->text;
+        $this->assertStringContainsString(self::USERBOARD, $text);
+        $this->assertDoesNotMatchRegularExpression($board, $text);
+
+        $text = $this->render($this->add_block($course, $levels(5)), $course, $student)->content->text;
+        $this->assertSame(1, preg_match($board, $text, $match));
+        $this->assertSame('Beginner', $match[1]);
+    }
+
+    /**
+     * XP earned, XP available, and what the progress bar announces.
+     *
+     * @return array
+     */
+    public static function progress_provider(): array {
+        return [
+            'nothing to earn' => [0, 0, '0', false],
+            'a third' => [10, 30, '33', false],
+            'all but a little is not all' => [999, 1000, '99', false],
+            'everything' => [30, 30, '100', true],
+            'more than the total, lowered since' => [40, 30, '100', true],
+        ];
+    }
+
+    /**
+     * The progress bar's value is a whole number from 0 to 100, and 100 means complete.
+     *
+     * @param int $xp XP the learner earned.
+     * @param int $total XP of the course's items.
+     * @param string $expected The value announced.
+     * @param bool $complete Whether the bar shows as complete.
+     */
+    #[DataProvider('progress_provider')]
+    public function test_the_progress_bar_value(int $xp, int $total, string $expected, bool $complete): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $iv = $generator->create_module('interactivevideo', ['course' => $course->id]);
+        $student = $generator->create_and_enrol($course, 'student');
+        $itemid = $this->place_badge($course, $iv);
+        $DB->set_field('interactivevideo_items', 'xp', $total, ['id' => $itemid]);
+        $this->record_xp((int)$iv->id, (int)$student->id, $itemid, $xp);
+
+        $text = $this->render($this->add_block($course, []), $course, $student)->content->text;
+
+        $this->assertSame(1, preg_match('~aria-label="XP"\s*aria-valuenow="([^"]*)"~', $text, $match));
+        $this->assertSame($expected, $match[1]);
+        $this->assertSame($complete, (bool)preg_match('~class="progress-bar bg-success"~', $text));
+    }
+
+    /**
+     * What colour alone marked is said too: a completed level, the next one, and the viewer's own row and group.
+     */
+    public function test_states_shown_by_colour_have_a_text(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $iv = $generator->create_module('interactivevideo', ['course' => $course->id]);
+        $grouping = $generator->create_grouping(['courseid' => $course->id]);
+        $group = $generator->create_group(['courseid' => $course->id]);
+        $generator->create_grouping_group(['groupingid' => $grouping->id, 'groupid' => $group->id]);
+        $student = $generator->create_and_enrol($course, 'student');
+        $other = $generator->create_and_enrol($course, 'student');
+        foreach ([$student, $other] as $user) {
+            $generator->create_group_member(['groupid' => $group->id, 'userid' => $user->id]);
+            $this->record_xp((int)$iv->id, (int)$user->id, 1, 10);
+        }
+        $blockid = $this->add_block($course, [
+            'groupmode' => VISIBLEGROUPS,
+            'grouping' => $grouping->id,
+            'levels' => json_encode([
+                ['id' => 1, 'name' => 'Beginner', 'order' => 1, 'xp' => 10],
+                ['id' => 2, 'name' => 'Expert', 'order' => 2, 'xp' => 50],
+                ['id' => 3, 'name' => 'Master', 'order' => 3, 'xp' => 90],
+            ]),
+        ]);
+
+        $text = $this->render($blockid, $course, $student)->content->text;
+
+        foreach (['Level 1, completed', 'Next level', '(you)', '(your group)'] as $hidden) {
+            $this->assertSame(1, substr_count($text, '<span class="visually-hidden">' . $hidden . '</span>'), $hidden);
+        }
+    }
+
+    /**
+     * A board read before a learner was unenrolled is not served after it, however late it is stored.
+     */
+    public function test_a_board_built_during_a_change_is_not_kept(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $iv = $generator->create_module('interactivevideo', ['course' => $course->id]);
+        $student = $generator->create_and_enrol($course, 'student');
+        $leaver = $generator->create_and_enrol($course, 'student');
+        $this->record_xp((int)$iv->id, (int)$student->id, 1);
+        $block = $this->render($this->add_block($course, []), $course, $student);
+        $cachedboard = new \ReflectionMethod($block, 'cached_board');
+        $built = 0;
+
+        // Control: a build nothing interferes with is kept.
+        $build = function () use (&$built): array {
+            $built++;
+            return [['id' => 1]];
+        };
+        $cachedboard->invoke($block, 'users', ['kept'], $build);
+        $cachedboard->invoke($block, 'users', ['kept'], $build);
+        $this->assertSame(1, $built);
+
+        $cachedboard->invoke($block, 'users', ['raced'], function () use ($DB, $course, $leaver): array {
+            $instance = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'manual']);
+            enrol_get_plugin('manual')->unenrol_user($instance, $leaver->id);
+            return [['id' => (int)$leaver->id]];
+        });
+        $this->assertSame([['id' => 1]], $cachedboard->invoke($block, 'users', ['raced'], $build));
+        $this->assertSame(2, $built);
     }
 }

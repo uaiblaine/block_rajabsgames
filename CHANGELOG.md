@@ -3,6 +3,44 @@
 This fork of [sokunthearithmakara/block_rajabsgames](https://github.com/sokunthearithmakara/block_rajabsgames)
 supports Moodle 5.3 only, on the `MOODLE_503_STABLE` branch. It forked from upstream `779100e` (1.2).
 
+## Unreleased (2026122400)
+
+### Fixed
+- Deleting the block deletes the game items and the cached configuration of the course the block is in. It
+  took the course of the page that was running: a restore over another course ("delete the contents first",
+  asynchronous backups off) deleted the badge positions of the course it was started from, and one run by
+  cron left the deleted block's configuration cached, so no badge could be claimed until the block was saved.
+- Badge images uploaded with the same file name no longer replace each other. Every form shared draft area 0,
+  where the first file of a name won, for up to four days and across courses. Each opening of the form now has
+  an area of its own and each image a name of its own. **Badges that already show the wrong picture keep it:
+  upload the picture again.**
+- A game whose badges are all worth 0 XP, the form's default, records its claims. **Games saved before this
+  version have to be opened and saved once**: they are not converted, because Interactive video then counts
+  them towards the activity's completion, which can lower the percentage of learners who had finished.
+- A claim the server refuses, or that never reaches it, is no longer celebrated: the badge is offered again
+  and a message says it was not saved.
+- Badges less than five seconds apart are shown together; the second one used to wait for the first.
+- Groups less than one XP apart are ranked in the right order.
+- The leaderboard names no level for a learner below the first level's threshold.
+- The block counts a badge as claimed only from the game item's own record, and no longer breaks on a record
+  of another shape.
+- A leaderboard or a configuration that was being read while a learner was unenrolled, or the block saved, is
+  no longer stored afterwards. The configuration cache also expires after an hour.
+- The interaction form of a course whose block has no badges no longer raises a warning.
+
+### Security
+- The interaction form reads the block of the activity's own course, not of the course id the browser sends,
+  which listed another course's badge names.
+
+### Accessibility
+- The badge on the video is a button with a name, outside the player's hidden click area. Once its five
+  seconds have passed it leaves the screen but stays within reach of the keyboard and of a screen reader, and
+  is shown again while it has focus. After a claim made with the keyboard the focus moves to the next badge
+  within reach, or to the play button.
+- Completed and next levels, the viewer's own row and their group are said, not only coloured; the number of a
+  level not yet reached has enough contrast; the progress bars announce whole numbers up to 100.
+- The interaction form's "add position" control is a button, and every control of a position has a name.
+
 ## 1.2+uai.3 (2026113000)
 
 ### Fixed

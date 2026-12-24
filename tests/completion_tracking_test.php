@@ -73,11 +73,14 @@ final class completion_tracking_test extends \advanced_testcase {
     }
 
     /**
-     * An item that earns XP is tracked as complete; one that earns none is not tracked.
+     * An item that places a badge is tracked as complete, whatever its XP; one that places none is not tracked.
      */
-    public function test_the_form_tracks_scored_items_as_complete(): void {
-        $this->assertSame('complete', $this->form()->pre_processing_data((object)['xp' => 20])->completiontracking);
-        $this->assertSame('none', $this->form()->pre_processing_data((object)['xp' => 0])->completiontracking);
+    public function test_the_form_tracks_items_with_a_badge_as_complete(): void {
+        $tracking = fn(int $xp, string $content): string =>
+            $this->form()->pre_processing_data((object)['xp' => $xp, 'content' => $content])->completiontracking;
+        $this->assertSame('complete', $tracking(20, '[{"badgeid":"1","xp":20}]'));
+        $this->assertSame('complete', $tracking(0, '[{"badgeid":"1","xp":0}]'));
+        $this->assertSame('none', $tracking(0, '[]'));
     }
 
     /**
