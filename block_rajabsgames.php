@@ -117,7 +117,7 @@ class block_rajabsgames extends block_base {
         ) {
             // Get badges in used.
             $usedbadges = $DB->get_records_sql(
-                "SELECT id, content FROM {interactivevideo_items}
+                "SELECT id, annotationid, content FROM {interactivevideo_items}
                   WHERE courseid = :courseid AND type = :ttype AND annotationid $ivsql",
                 ['courseid' => $courseid, 'ttype' => 'rajabsgames'] + $ivparams
             );
@@ -127,7 +127,9 @@ class block_rajabsgames extends block_base {
                 $badges = [];
             } else {
                 $ids = [];
+                $gameitems = [];
                 foreach ($usedbadges as $ub) {
+                    $gameitems[(int)$ub->annotationid][] = (int)$ub->id;
                     $ub = json_decode($ub->content, true);
                     foreach ($ub as $b) {
                         $ids[] = $b['badgeid'];
@@ -137,20 +139,21 @@ class block_rajabsgames extends block_base {
                 // My badges. The row id comes first: get_records_sql() keys on the first column, and two
                 // activities can store identical details, which would otherwise collapse into one claim.
                 $completions = $DB->get_records_sql(
-                    "SELECT id, completiondetails
+                    "SELECT id, cmid, completiondetails
                        FROM {interactivevideo_completion}
                       WHERE userid = :userid AND cmid $ivsql AND " . $DB->sql_like('completiondetails', ':progress'),
                     ['userid' => $USER->id, 'progress' => '%gameprogress%'] + $ivparams
                 );
 
                 // Only a game item's own detail counts: Interactive video lets a learner add keys to the detail
-                // of any other interaction, and only claim_badge writes this one.
+                // of any other interaction, and only claim_badge writes this one. It is in the record of the item's
+                // own activity, and every look decodes the whole record: the other activities' items are not looked for.
                 $progress = [];
                 foreach ($completions as $completion) {
-                    foreach (array_keys($usedbadges) as $itemid) {
+                    foreach ($gameitems[(int)$completion->cmid] ?? [] as $itemid) {
                         $claims = \block_rajabsgames\external\get_video_state::extract_gameprogress(
                             $completion->completiondetails,
-                            (int)$itemid
+                            $itemid
                         );
                         foreach ($claims as $claim) {
                             if (is_array($claim) && isset($claim['id'])) {

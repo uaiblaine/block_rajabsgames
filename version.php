@@ -26,7 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $plugin->component    = 'block_rajabsgames';
 $plugin->release      = '1.2+uai.3';
-$plugin->version      = 2026122400;
+$plugin->version      = 2026122401;
 $plugin->requires     = 2026100500;
 $plugin->supported    = [503, 503];
 $plugin->maturity     = MATURITY_STABLE;
