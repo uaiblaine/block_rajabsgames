@@ -3,7 +3,7 @@
 This fork of [sokunthearithmakara/block_rajabsgames](https://github.com/sokunthearithmakara/block_rajabsgames)
 supports Moodle 5.3 only, on the `MOODLE_503_STABLE` branch. It forked from upstream `779100e` (1.2).
 
-## Unreleased (2026122400)
+## Unreleased (2026122401)
 
 ### Fixed
 - Deleting the block deletes the game items and the cached configuration of the course the block is in. It
@@ -27,6 +27,13 @@ supports Moodle 5.3 only, on the `MOODLE_503_STABLE` branch. It forked from upst
 - A leaderboard or a configuration that was being read while a learner was unenrolled, or the block saved, is
   no longer stored afterwards. The configuration cache also expires after an hour.
 - The interaction form of a course whose block has no badges no longer raises a warning.
+- The block looks for a game's claims only in the learner's record of the activity the game is in. It searched
+  every record once per game of the course, decoding each record as many times on every course page view.
+- The Khmer translation is in the packages downloaded from GitHub.
+
+### Changed
+- CI calls the shared workflow at a pinned commit, as the fleet's other plugins do.
+- The marketplace readiness test is the fleet's current one: every language in git ships.
 
 ### Security
 - The interaction form reads the block of the activity's own course, not of the course id the browser sends,

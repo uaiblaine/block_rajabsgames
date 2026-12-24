@@ -472,6 +472,31 @@ final class block_rajabsgames_test extends \advanced_testcase {
     }
 
     /**
+     * A claim counts from the record of the activity its game is in: the same entry in another activity's record
+     * is no claim of that game.
+     */
+    public function test_claims_are_read_from_the_games_own_activity(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $first = $generator->create_module('interactivevideo', ['course' => $course->id]);
+        $second = $generator->create_module('interactivevideo', ['course' => $course->id]);
+        $student = $generator->create_and_enrol($course, 'student');
+        $itemid = $this->place_badge($course, $first);
+        $this->place_badge($course, $second);
+        $this->record_xp((int)$second->id, (int)$student->id, $itemid);
+        $blockid = $this->add_block($course, []);
+        $counter = fn(int $mine): string => '~<small class="text-muted">\s*' . $mine . ' / 2\s*</small>~';
+
+        $this->assertMatchesRegularExpression($counter(0), $this->render($blockid, $course, $student)->content->text);
+
+        // The same record of the game's own activity counts.
+        $DB->set_field('interactivevideo_completion', 'cmid', $first->id, ['userid' => $student->id]);
+        $this->assertMatchesRegularExpression($counter(1), $this->render($blockid, $course, $student)->content->text);
+    }
+
+    /**
      * Groups less than one XP apart are ranked by their XP, whichever was created first.
      */
     public function test_groups_a_fraction_apart_are_ranked_in_order(): void {
